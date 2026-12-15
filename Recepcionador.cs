@@ -12,7 +12,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using Accessibility;
 
-class Recepcionador : Form {
+partial class Recepcionador : Form {
   static readonly StringComparer Cmp = StringComparer.OrdinalIgnoreCase;
   static readonly CultureInfo Es = CultureInfo.GetCultureInfo("es-CO");
   static readonly Regex Sci = new Regex(@"^[+-]?\d+(?:[.,]\d+)?E[+-]?\d+$", RegexOptions.IgnoreCase);
@@ -33,14 +33,14 @@ class Recepcionador : Form {
   class Input { public string Code, Error; }
   class Match { public Snapshot S; public Row R; }
   [STAThread] static void Main(string[] args) {
-    if (args.Length==1 && args[0]=="--autoprueba"){ Environment.Exit(SelfTest()?0:1); return; }
+    if (args.Length==1 && args[0]=="--autoprueba"){ Environment.Exit(SelfTest()&&ReceiptSelfTest()?0:1); return; }
     SetProcessDPIAware();
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
     Application.Run(new Recepcionador());
   }
   Recepcionador(){
-    Text="Recepcionador de mercancía | V2 · Solo lectura";
+    Text="Recepcionador de mercancía | V3 · Piloto de recepción";
     ClientSize=new Size(920,640); MinimumSize=new Size(850,480); StartPosition=FormStartPosition.CenterScreen;
     Font=new Font("Segoe UI",10);
     var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=6, Padding=new Padding(14) };
@@ -49,18 +49,18 @@ class Recepcionador : Form {
     layout.RowStyles.Add(new RowStyle(SizeType.Percent,100)); layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
     var header=new Label { Text="Pega o escanea los seriales (uno por línea).", AutoSize=true, Padding=new Padding(0,0,0,5) };
     var bar=new FlowLayoutPanel { Dock=DockStyle.Fill, AutoSize=true, WrapContents=false, Padding=new Padding(0,7,0,0) };
-    bar.Controls.Add(search); bar.Controls.Add(cancel); bar.Controls.Add(demo); bar.Controls.Add(clear);
+    bar.Controls.Add(search); bar.Controls.Add(cancel); bar.Controls.Add(demo); bar.Controls.Add(clear); ConfigureReceipt(bar);
     foreach(var name in new[]{"Serial","Resultado","N.º traslado","Destino","Pendiente","Recibido"}) output.Columns.Add(name,name);
     output.Columns[0].FillWeight=120; output.Columns[1].FillWeight=170;
     output.Columns[4].FillWeight=60; output.Columns[5].FillWeight=60;
     layout.Controls.Add(header,0,0); layout.Controls.Add(input,0,1); layout.Controls.Add(bar,0,2);
     layout.Controls.Add(status,0,3); layout.Controls.Add(output,0,4);
-    layout.Controls.Add(new Label { AutoSize=true, Text="No marca casillas ni guarda. Usa la sesión, los permisos y los filtros activos de General Ledger.", Padding=new Padding(0,7,0,0) },0,5);
+    layout.Controls.Add(new Label { AutoSize=true, Text="Piloto de recepción: confirma cada traslado. Usa únicamente la sesión y los permisos activos.", Padding=new Padding(0,7,0,0) },0,5);
     Controls.Add(layout);
     status.Text="Abre En Tránsito, consulta el rango de fechas y quita los filtros de texto. No uses General Ledger mientras busca.";
-    search.Click+=async (o,e)=>await Read(); demo.Click+=(o,e)=>Demo(); clear.Click+=(o,e)=>{history.Clear();allChecked=false;ShowResults();status.Text="Lecturas eliminadas de esta sesión.";};
-    input.TextChanged+=(o,e)=>ShowResults(); cancel.Click+=(o,e)=>{if(scanCancel!=null)scanCancel.Cancel();};
-    FormClosing+=(o,e)=>{if(scanCancel!=null)scanCancel.Cancel();};
+    search.Click+=async (o,e)=>await Read(); demo.Click+=(o,e)=>Demo(); clear.Click+=(o,e)=>{history.Clear();allChecked=false;realScan=false;ShowResults();RefreshReceive();status.Text="Lecturas eliminadas de esta sesión.";};
+    input.TextChanged+=(o,e)=>{ShowResults();RefreshReceive();}; cancel.Click+=(o,e)=>{if(scanCancel!=null)scanCancel.Cancel();};
+    FormClosing+=(o,e)=>{if(receiptBusy)e.Cancel=true;else if(scanCancel!=null)scanCancel.Cancel();};
   }
   static List<Input> Parse(string text){
     var seen=new HashSet<string>(Cmp);var result=new List<Input>();
@@ -370,7 +370,7 @@ class Recepcionador : Form {
   }
   async Task Read(){
     if(!Parse(input.Text).Any(x=>x.Error==null)){status.Text="Pega al menos un serial completo.";return;}
-    allChecked=false;history.Clear();ShowResults();
+    allChecked=false;realScan=false;history.Clear();ShowResults(); receive.Enabled=false;
     search.Enabled=demo.Enabled=clear.Enabled=input.Enabled=false;cancel.Enabled=true;
     scanCancel=new CancellationTokenSource();
     status.Text="Buscando en los traslados de tu sesión de General Ledger…";
@@ -378,13 +378,13 @@ class Recepcionador : Form {
       var tok=scanCancel.Token;var progress=new Progress<string>(msg=>{if(scanCancel!=null)status.Text=msg;});
       var r=await Task.Run(()=>Sweep(tok,progress));
       foreach(var snap in r.Captures)history[snap.Doc]=snap;
-      allChecked=r.Complete;ShowResults();
+      allChecked=r.Complete;realScan=r.Complete;ShowResults();
       var dest=r.Captures.Select(x=>x.Destination).Where(x=>!String.IsNullOrWhiteSpace(x)).Distinct(Cmp).ToArray();
       status.Text=(r.Complete?"Búsqueda completada. ":"Búsqueda parcial. ")+r.Captures.Count+
         " de "+r.Listed+" traslados detectados leídos."+(dest.Length>0?" Destino(s): "+String.Join(", ",dest)+".":"")+
         (r.Warning==""?"":" "+r.Warning);
     }catch(Exception ex){status.Text="No se completó la búsqueda. "+ex.Message;}
-    finally{scanCancel.Dispose();scanCancel=null;search.Enabled=demo.Enabled=clear.Enabled=input.Enabled=true;cancel.Enabled=false;}
+    finally{scanCancel.Dispose();scanCancel=null;search.Enabled=demo.Enabled=clear.Enabled=input.Enabled=true;cancel.Enabled=false;RefreshReceive();}
   }
   void ShowResults(){
     if(output.Columns.Count==0)return;
@@ -405,14 +405,14 @@ class Recepcionador : Form {
     return "Encontrado / cantidad por verificar";
   }
   void Demo(){
-    history.Clear();allChecked=true;
+    history.Clear();allChecked=true;realScan=false;
     var s=new Snapshot{Doc="DEMO",Destination="SEDE DE EJEMPLO",Full=true};
     s.Rows[0]=new Row{Code="000123",Pending="1,00",Received="0,00"};
     s.Rows[1]=new Row{Code="DEMO-Ñ001",Pending="0,00",Received="1,00"};
-    history.Add(s.Doc,s);input.Text="000123\r\nDEMO-ñ001\r\nNO-APARECE\r\n4,71027E+12";ShowResults();status.Text="Ejemplo ficticio. No consulta ni modifica General Ledger.";
+    history.Add(s.Doc,s);input.Text="000123\r\nDEMO-ñ001\r\nNO-APARECE\r\n1,23456E+12";ShowResults();status.Text="Ejemplo ficticio. No consulta ni modifica General Ledger.";
   }
   static bool SelfTest(){
-    var parsed=Parse("| 000123 |\r\n| --- |\r\n'000123\tDEMO-Ñ001\r\ndemo-ñ001\r\n4,71027E+12\r\nABC,DEF");
+    var parsed=Parse("| 000123 |\r\n| --- |\r\n'000123\tDEMO-Ñ001\r\ndemo-ñ001\r\n1,23456E+12\r\nABC,DEF");
     return parsed.Count==4&&parsed[0].Code=="000123"&&parsed[1].Code=="DEMO-Ñ001"&&parsed[2].Error=="Pega el número completo"&&parsed[3].Error=="Formato no reconocido"
       &&State(new Row{Pending="1,00",Received="0,00"})=="Encontrado / pendiente"
       &&State(new Row{Pending="0,00",Received="1,00"})=="Encontrado / recibido"

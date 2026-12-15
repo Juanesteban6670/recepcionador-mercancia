@@ -17,11 +17,10 @@ $argsCsc = @(
     ('/reference:' + (Join-Path $wpf 'UIAutomationTypes.dll')),
     ('/reference:' + (Join-Path $wpf 'WindowsBase.dll')),
     '/reference:System.Drawing.dll', '/reference:System.Windows.Forms.dll',
-    '/reference:Accessibility.dll', $source
+    '/reference:Accessibility.dll', $source, (Join-Path $PSScriptRoot 'Recepcionador.Recepcion.cs')
 )
 & $csc @argsCsc
 if ($LASTEXITCODE -ne 0) { throw 'Falló la compilación.' }
 $selfTest = Start-Process -FilePath $exe -ArgumentList '--autoprueba' -WindowStyle Hidden -PassThru -Wait
 if ($selfTest.ExitCode -ne 0) { throw 'Falló la autoprueba de seriales.' }
 Write-Output 'Compilación y autopruebas correctas.'
-

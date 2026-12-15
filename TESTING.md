@@ -1,14 +1,13 @@
-# Pruebas antes de distribuir
+# Validación del piloto v3
 
-Usa traslados de prueba o un entorno autorizado y registra solo resultados anonimizados. No adjuntes capturas, identificadores reales ni datos de acceso al repositorio.
+## Autoprueba sin ERP
+`.\build.ps1` compila y ejecuta `Recepcionador.exe --autoprueba`. Comprueba coincidencias únicas, duplicadas, ya recibidas, cantidades no unitarias, cobertura parcial y cambios inesperados en casillas/cantidades. No inicia el ERP ni registra mercancía.
 
-- [ ] Dos seriales conocidos en traslados distintos: cada uno aparece con su número, bodega y cantidad correctos. Contrástalo con el panel Artículos de General Ledger.
-- [ ] Un serial ausente y un lote que requiera desplazarse por Documentos y Artículos. Verifica todos los renglones; una cobertura dudosa debe quedar como búsqueda parcial.
-- [ ] Un serial con ceros iniciales, otro con Ñ y uno pegado en notación científica.
-- [ ] Un serial duplicado en los datos de prueba se marca para revisión, no se procesa.
-- [ ] Una recepción con un artículo marcado hace que el programa se detenga o avise sin cambiar de traslado.
-- [ ] Una cuenta de otra sede muestra su propio destino y no ve traslados fuera de sus permisos.
-- [ ] No se ha guardado, impreso ni registrado ninguna recepción durante las pruebas.
-
-La compilación y las autopruebas no sustituyen la prueba con General Ledger.
-
+## Validación pendiente en un ERP de pruebas autorizado
+- [ ] Desde la ventana habitual, verifica manualmente que la búsqueda completa ubique seriales de dos traslados distintos, incluido un serial ausente. Prueba también con otra sede y bodega.
+- [ ] Intenta recibir con otro traslado activo, un filtro aplicado y un borrador previo. Cada caso debe abortar antes de marcar o guardar.
+- [ ] En un traslado ficticio con dos coincidencias exactas y una unidad ajena, confirma el lote y comprueba que solo queden marcadas las dos filas del plan, que la ajena quede sin tocar y que el comprobante registre exactamente las dos unidades.
+- [ ] Comprueba el caso de una tabla con desplazamiento. Si el ERP no expone un total verificable, el programa debe detenerse sin marcar.
+- [ ] Comprueba fallos antes y después de Guardar; nunca se debe repetir automáticamente. Si queda un borrador, revísalo o cancélalo manualmente.
+- [ ] Cierra el comprobante sin imprimir y repite la búsqueda. Las unidades ya recibidas no deben volver a quedar elegibles. Repite en otro traslado.
+- [ ] Usa solo capturas anonimizadas y datos sintéticos; no adjuntes información de inventario ni de acceso al repositorio.
