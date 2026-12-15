@@ -9,6 +9,7 @@ using System.Windows.Forms;
 
 partial class Recepcionador {
   readonly Button receive=new Button {Text="Recibir traslado seleccionado…",AutoSize=true,Enabled=false};
+  static bool previewOnly;
   bool receiptBusy, realScan, receiptUncertain;
   readonly HashSet<string> submitted=new HashSet<string>(Cmp);
   sealed class ReceiptPlan {
@@ -47,6 +48,7 @@ partial class Recepcionador {
   }
   void ConfigureReceipt(FlowLayoutPanel bar) {
     bar.WrapContents=true;
+    if(previewOnly)receive.Text="Validar traslado seleccionado…";
     bar.Controls.Add(receive);
     output.SelectionChanged+=(o,e)=>RefreshReceive();
     receive.Click+=async (o,e)=>await RegisterSelected();
@@ -57,17 +59,17 @@ partial class Recepcionador {
     var plan=Plan(Parse(input.Text),history.Values,doc);
     if(plan==null||submitted.Contains(doc))return;
     string serials=String.Join(Environment.NewLine,plan.Items.Values);
-    using(var dialog=new Form {Text="Confirma la recepción",Width=510,Height=520,
+    using(var dialog=new Form {Text=previewOnly?"Validación sin guardar":"Confirma la recepción",Width=510,Height=520,
       StartPosition=FormStartPosition.CenterParent,MinimizeBox=false,MaximizeBox=false,ShowInTaskbar=false}) {
       var layout=new TableLayoutPanel{Dock=DockStyle.Fill,ColumnCount=1,RowCount=3,Padding=new Padding(12)};
       layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       layout.RowStyles.Add(new RowStyle(SizeType.Percent,100));
       layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
       var lead=new Label{AutoSize=true,MaximumSize=new System.Drawing.Size(455,0),
-        Text="Traslado "+doc+" | destino "+plan.Snapshot.Destination+"\nSe guardará una unidad por serial ("+plan.Items.Count+" en total). Si aún no está activo, selecciona ese traslado en General Ledger antes de confirmar."};
+        Text="Traslado "+doc+" | destino "+plan.Snapshot.Destination+"\n"+(previewOnly?"Solo se verificarán las filas; no se marcará ni se guardará. ":"Se guardará una unidad por serial ("+plan.Items.Count+" en total). ")+"Si aún no está activo, selecciona ese traslado en General Ledger antes de confirmar."};
       var list=new TextBox {Multiline=true,ReadOnly=true,Dock=DockStyle.Fill,ScrollBars=ScrollBars.Vertical,Text=serials};
       var actions=new FlowLayoutPanel{AutoSize=true,Dock=DockStyle.Fill,FlowDirection=FlowDirection.RightToLeft};
-      var ok=new Button {Text="Guardar recepción",AutoSize=true,DialogResult=DialogResult.OK};
+      var ok=new Button {Text=previewOnly?"Validar sin guardar":"Guardar recepción",AutoSize=true,DialogResult=DialogResult.OK};
       var back=new Button {Text="Cancelar",AutoSize=true,DialogResult=DialogResult.Cancel};
       actions.Controls.Add(back);actions.Controls.Add(ok);
       layout.Controls.Add(lead,0,0);layout.Controls.Add(list,0,1);layout.Controls.Add(actions,0,2);
@@ -79,7 +81,8 @@ partial class Recepcionador {
     status.Text="Comprobando traslado "+doc+" y la lista de seriales…";
     var result=new ReceiptRun();
     try{
-      await Task.Run(()=>ApplyReceipt(plan,result));
+      await Task.Run(()=>ApplyReceipt(plan,result,previewOnly));
+      if(previewOnly){status.Text="Validación de lectura correcta: "+plan.Items.Count+" unidad(es) del traslado "+doc+". No se marcó ni guardó.";return;}
       status.Text="General Ledger recibió la orden de guardar "+plan.Items.Count+" unidad(es) del traslado "+doc+
         ". Verifica el comprobante y cierra la vista previa sin imprimir. Vuelve a buscar antes del siguiente traslado.";
     }catch(Exception ex){
@@ -188,10 +191,16 @@ partial class Recepcionador {
       mouse_event(2,0,0,0,UIntPtr.Zero);mouse_event(4,0,0,0,UIntPtr.Zero);
     } finally {SetCursorPos(old.X,old.Y);}
   }
+  static bool ExpectedRole(ControlType type,bool navigation) {
+    return navigation?type==ControlType.Hyperlink:type==ControlType.Button;
+  }
   static AutomationElement NamedButton(AutomationElement owner,string text) {
-    var matches=owner.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,text))
+    bool navigation=Cmp.Equals(text,"Recibir Traslado")&&Cmp.Equals(AxName(owner),"CMI Traslados entre Dependencias");
+    var scope=navigation?Find(owner,"navBarControl1"):owner;
+    if(scope==null)return null;
+    var matches=scope.FindAll(TreeScope.Descendants,new PropertyCondition(AutomationElement.NameProperty,text))
       .Cast<AutomationElement>().Where(e=>!e.Current.IsOffscreen&&e.Current.IsEnabled&&
-        e.Current.ProcessId==owner.Current.ProcessId&&e.Current.ControlType==ControlType.Button).ToArray();
+        e.Current.ProcessId==owner.Current.ProcessId&&ExpectedRole(e.Current.ControlType,navigation)).ToArray();
     return matches.Length==1?matches[0]:null;
   }
   static void ClickButton(AutomationElement owner,string text,Action validate) {
@@ -218,7 +227,7 @@ partial class Recepcionador {
       !Cmp.Equals(AxName(modal),"Recibir Traslado")||NamedButton(modal,"Guardar")==null||NamedButton(modal,"Salir")==null)return null;
     return modal;
   }
-  static void ApplyReceipt(ReceiptPlan p,ReceiptRun result) {
+  static void ApplyReceipt(ReceiptPlan p,ReceiptRun result,bool dryRun) {
     var win=Window(); var state=Find(win,"comboEstado"); var docs=Find(win,"CGridDocumentos");var art=Find(win,"CGridArticulos");
     var handle=VerifiedHandle(win,art,"CGridArticulos"); VerifiedHandle(win,docs,"CGridDocumentos");
     var root=new IntPtr(win.Current.NativeWindowHandle);
@@ -227,6 +236,9 @@ partial class Recepcionador {
     validate();
     var marked=new HashSet<int>();
     WalkForReceipt(win,art,p,marked,null);
+    if(NamedButton(win,"Recibir Traslado")==null)
+      throw new InvalidOperationException("No pude identificar el enlace de recepción de General Ledger.");
+    if(dryRun)return;
     foreach(var index in p.Items.Keys){
       validate();
       WalkForReceipt(win,art,p,marked,(i,line)=>{
@@ -273,6 +285,8 @@ partial class Recepcionador {
     throw new InvalidOperationException("Pulsé Guardar, pero no pude confirmar que se abriera el comprobante.");
   }
   static bool ReceiptSelfTest() {
+    if(!ExpectedRole(ControlType.Hyperlink,true)||ExpectedRole(ControlType.Button,true)||
+      !ExpectedRole(ControlType.Button,false)||ExpectedRole(ControlType.Hyperlink,false))return false;
     var a=new Snapshot {Doc="001",Destination="SEDE DE PRUEBA",Full=true};
     var b=new Snapshot {Doc="002",Destination="OTRA SEDE",Full=true};
     a.Rows.Add(0,new Row {Code="0001",Pending="1,00",Received="0,00"});

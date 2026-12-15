@@ -34,13 +34,14 @@ partial class Recepcionador : Form {
   class Match { public Snapshot S; public Row R; }
   [STAThread] static void Main(string[] args) {
     if (args.Length==1 && args[0]=="--autoprueba"){ Environment.Exit(SelfTest()&&ReceiptSelfTest()?0:1); return; }
+    previewOnly=args.Length==1&&args[0]=="--solo-validar";
     SetProcessDPIAware();
     Application.EnableVisualStyles();
     Application.SetCompatibleTextRenderingDefault(false);
     Application.Run(new Recepcionador());
   }
   Recepcionador(){
-    Text="Recepcionador de mercancía | V3 · Piloto de recepción";
+    Text=previewOnly?"Recepcionador de mercancía | V3.1 · Solo validar":"Recepcionador de mercancía | V3.1 · Piloto de recepción";
     ClientSize=new Size(920,640); MinimumSize=new Size(850,480); StartPosition=FormStartPosition.CenterScreen;
     Font=new Font("Segoe UI",10);
     var layout=new TableLayoutPanel { Dock=DockStyle.Fill, ColumnCount=1, RowCount=6, Padding=new Padding(14) };
@@ -307,11 +308,13 @@ partial class Recepcionador : Form {
   static ScanResult Sweep(CancellationToken ct,IProgress<string> progress){
     var r=new ScanResult();
     try{
+      progress.Report("Identificando la ventana En Tránsito…");
       var win=Window();var state=Find(win,"comboEstado");
       var docs=Find(win,"CGridDocumentos");var art=Find(win,"CGridArticulos");
       var hd=VerifiedHandle(win,docs,"CGridDocumentos");
       VerifiedHandle(win,art,"CGridArticulos");RequireTransit(state);
       RequireNoSearchFilter(docs);RequireNoSearchFilter(art);
+      progress.Report("Leyendo las tablas de Documentos y Artículos…");
       var before=LegacyCells(art);
       if(Draft(before))throw new InvalidOperationException("Hay artículos marcados. Termina o cancela esa recepción antes de buscar.");
       var used=new HashSet<string>(Cmp);var deferredFirst="";string lastContent=null;var listed=new HashSet<string>(Cmp);var indices=new HashSet<int>();

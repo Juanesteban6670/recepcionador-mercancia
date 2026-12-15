@@ -1,6 +1,6 @@
 # Recepcionador de mercancía para Windows
 
-Piloto v3. Busca coincidencias exactas en **En Tránsito** y agrega recepción por traslado, previa confirmación. No usa ChatGPT, redes ni credenciales guardadas. **Pasa autopruebas con datos ficticios; el flujo de Guardar requiere validación en un ERP de pruebas antes de usarlo con inventario real.**
+Piloto v3.1. Busca coincidencias exactas en **En Tránsito** y agrega recepción por traslado, previa confirmación. No usa ChatGPT, redes ni credenciales guardadas. **Pasa autopruebas con datos ficticios; el flujo de Guardar requiere validación en un ERP de pruebas antes de usarlo con inventario real.**
 
 ## Uso en un entorno de pruebas autorizado
 
@@ -11,6 +11,10 @@ Piloto v3. Busca coincidencias exactas en **En Tránsito** y agrega recepción p
 5. La búsqueda parcial bloquea el guardado. Los seriales ausentes, ambiguos, ya recibidos, con formato inválido o con cantidades distintas de una unidad pendiente no entran en el guardado. Si el ERP no expone todas las filas de Artículos para comprobarlas, amplía esa tabla o usa el flujo manual.
 
 **Si hubo un error después de marcar:** no cambies de traslado con casillas pendientes. Si no se intentó guardar, revisa o cancela el borrador en el ERP antes de reiniciar el programa. Si ya se pulsó Guardar y el resultado es incierto, no lo repitas: comprueba el registro o el comprobante primero.
+
+## Verificar sin modificar inventario
+
+Ejecuta `.\dist\Recepcionador.exe --solo-validar` desde PowerShell. Haz una búsqueda, selecciona el traslado y usa **Validar traslado seleccionado…**. Este modo verifica las filas y el enlace de recepción, pero no marca casillas, no abre el diálogo de recepción y no pulsa Guardar.
 
 ## Compilar
 
